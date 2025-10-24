@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Sistem Parkir - Aplikasi Lengkap (HTML)</title>
+
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <!-- Minimal styling (menggantikan Tailwind untuk tampil baik tanpa setup) -->
+  <style>
+    :root { --bg:#f7fafc; --card:#fff; --muted:#6b7280; --accent:#0ea5e9; --success:#10b981; --danger:#ef4444; }
+    body { font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; background:var(--bg); margin:0; padding:24px; color:#111827; }
+    .container { max-width:1100px; margin:0 auto; }
+    .card { background:var(--card); border-radius:14px; padding:18px; box-shadow:0 6px 18px rgba(15,23,42,0.06); }
+    header { display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; gap:12px; }
+    h1 { font-size:20px; margin:0; }
+    .grid { display:grid; gap:12px; grid-template-columns: repeat(1,1fr); }
+    @media(min-width:800px){ .grid { grid-template-columns: 320px 1fr; } .controls { grid-column: span 1; } .stats-card { grid-column: span 1; } .top-grid { display:grid; grid-template-columns: 1fr 1fr; gap:12px; } }
+    label{ display:block; font-size:13px; margin-bottom:6px; color:var(--muted); }
+    input[type="text"], input[type="number"], select { width:100%; padding:8px 10px; border:1px solid #e6e9ef; border-radius:8px; font-size:14px; }
+    .btn { padding:8px 12px; border-radius:10px; cursor:pointer; border:1px solid #d1d5db; background:#fff; }
+    .btn.primary { background:var(--accent); color:#fff; border-color:transparent; }
+    .btn.success { background:var(--success); color:#fff; border-color:transparent; }
+    .btn.danger { color:var(--danger); border-color:transparent; }
+    .muted { color:var(--muted); font-size:13px; }
+    table { width:100%; border-collapse:collapse; font-size:14px; margin-top:12px; }
+    th, td { text-align:left; padding:10px 8px; border-bottom:1px solid #f1f5f9; vertical-align:middle; }
+    .small { font-size:13px; }
+    .stat-box { display:flex; gap:12px; align-items:center; }
+    .pill { background:#f1f5f9; padding:6px 10px; border-radius:999px; font-weight:600; }
+    .chart-wrap { height:180px; }
+    .empty { text-align:center; padding:18px; color:var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Sistem Parkir - Aplikasi Lengkap</h1>
+      <div class="muted" id="summary">
+        Kapasitas: <strong id="capDisplay">0</strong> · Terisi: <strong id="occupiedDisplay">0</strong> (<span id="percentDisplay">0</span>%)
+      </div>
+    </header>
+
+    <div class="grid" style="grid-template-columns: 1fr;">
+      <!-- Top area: form + controls + stats -->
+      <div style="display:flex; gap:12px; flex-direction:column;">
+        <div class="card" aria-labelledby="formTitle">
+          <h2 id="formTitle" style="margin:0 0 10px 0; font-size:16px;">Masuk Kendaraan</h2>
+          <label>No Polisi</label>
+          <input type="text" id="plateInput" placeholder="B 1234 XYZ" />
+          <label style="margin-top:10px;">Tipe Kendaraan</label>
+          <select id="typeInput">
+            <option>Mobil</option>
+            <option>Motor</option>
+            <option>Truk</option>
+          </select>
+          <div style="display:flex; gap:8px; margin-top:12px;">
+            <button class="btn primary" id="btnEnter">Masuk</button>
+            <button class="btn" id="btnExport">Export CSV</button>
+            <button class="btn" id="btnResetForm">Reset</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 style="margin:0 0 10px 0; font-size:16px;">Kontrol & Pengaturan</h2>
+          <div style="display:flex; gap:12px; flex-wrap:wrap;">
+            <div style="flex:1; min-width:220px;">
+              <label>Search (plate / type)</label>
+              <input type="text" id="searchInput" placeholder="Ketik nomor polisi untuk cari..." />
+            </div>
+            <div style="width:160px;">
+              <label>Kapasitas Parkir</label>
+              <input type="number" id="capInput" />
+            </div>
+            <div style="display:flex; gap:8px; align-items:flex-end;">
+              <button class="btn success" id="btnSaveCap">Simpan Kapasitas</button>
+              <button class="btn" id="btnUndo">Undo Exit</button>
+              <button class="btn" id="btnClear" style="color:var(--danger); border-color:transparent;">Hapus Riwayat</button>
+            </div>
+          </div>
+
+          <div style="margin-top:16px;">
+            <h3 style="margin:0 0 8px 0; font-size:14px;">Statistik (7 hari terakhir)</h3>
+            <div class="chart-wrap">
+              <canvas id="statsChart"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- List -->
+      <div class="card" style="margin-top:12px;">
+        <h2 style="margin:0 0 10px 0; font-size:16px;">Daftar Kendaraan (Terbaru di atas)</h2>
+        <div id="tableWrap">
+          <table id="entriesTable">
+            <thead>
+              <tr>
+                <th style="width:36px;">No</th>
+                <th>Plate</th>
+                <th>Tipe</th>
+                <th>Masuk</th>
+                <th>Keluar</th>
+                <th style="width:120px;">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="entriesBody">
+              <tr><td colspan="6" class="empty">Belum ada data.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <footer style="margin-top:12px;" class="small muted">
+          <p>Catatan: Data disimpan di <strong>localStorage</strong> browser. Untuk produksi, hubungkan ke backend (Express + SQLite/Postgres / Firebase) untuk multi-user dan keamanan.</p>
+        </footer>
+      </div>
+    </div>
+  </div>
+
+<script>
+/*
+  Single-file parking app (plain HTML + JS)
+  Key features ported from React version:
+  - localStorage persistence
+  - add entry, mark exit, delete entry
+  - capacity, percent occupied
+  - search filter
+  - export CSV
+  - undo last exit
+  - simple 7-day stats chart via Chart.js
+*/
+
+const STORAGE_KEY = "parkir_app_v1";
+const defaultState = { capacity: 100, entries: [] }; // entries: {id, plate, type, inAt, outAt}
+
+// State
+let state = loadState();
+
+// DOM
+const plateInput = document.getElementById("plateInput");
+const typeInput = document.getElementById("typeInput");
+const btnEnter = document.getElementById("btnEnter");
+const btnExport = document.getElementById("btnExport");
+const btnResetForm = document.getElementById("btnResetForm");
+const searchInput = document.getElementById("searchInput");
+const capInput = document.getElementById("capInput");
+const btnSaveCap = document.getElementById("btnSaveCap");
+const btnClear = document.getElementById("btnClear");
+const btnUndo = document.getElementById("btnUndo");
+const entriesBody = document.getElementById("entriesBody");
+const capDisplay = document.getElementById("capDisplay");
+const occupiedDisplay = document.getElementById("occupiedDisplay");
+const percentDisplay = document.getElementById("percentDisplay");
+
+let chart = null;
+
+// Init UI
+function init() {
+  capInput.value = state.capacity;
+  renderSummary();
+  renderTable();
+  initChart();
+  updateChart();
+
+  // Events
+  btnEnter.addEventListener("click", handleEntry);
+  btnExport.addEventListener("click", exportCSV);
+  btnResetForm.addEventListener("click", () => { plateInput.value = ""; typeInput.value = "Mobil"; });
+  searchInput.addEventListener("input", renderTable);
+  btnSaveCap.addEventListener("click", saveCapacity);
+  btnClear.addEventListener("click", clearHistory);
+  btnUndo.addEventListener("click", undoLastExit);
+}
+
+function saveState() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (e) {
+    console.error("Gagal menyimpan state:", e);
+  }
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : JSON.parse(JSON.stringify(defaultState));
+  } catch (e) {
+    return JSON.parse(JSON.stringify(defaultState));
+  }
+}
+
+function nowISO() { return new Date().toISOString(); }
+
+function currentCount() {
+  return state.entries.filter(e => !e.outAt).length;
+}
+function occupiedPercent() {
+  return Math.round((currentCount() / (state.capacity || 1)) * 100);
+}
+
+function handleEntry() {
+  const plate = plateInput.value.trim();
+  if (!plate) return alert("Masukkan nomor polisi (plate) terlebih dahulu.");
+  if (currentCount() >= state.capacity) return alert("Parkir penuh. Kurangi dulu kendaraan keluar.");
+  const newEntry = {
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2,9),
+    plate: plate.toUpperCase(),
+    type: typeInput.value,
+    inAt: nowISO(),
+    outAt: null
+  };
+  state.entries.unshift(newEntry);
+  saveState();
+  plateInput.value = "";
+  typeInput.value = "Mobil";
+  renderSummary();
+  renderTable();
+  updateChart();
+}
+
+function handleExit(id) {
+  state.entries = state.entries.map(e => e.id === id ? { ...e, outAt: nowISO() } : e);
+  saveState();
+  renderSummary();
+  renderTable();
+  updateChart();
+}
+
+function removeEntry(id) {
+  if (!confirm("Hapus entri ini?")) return;
+  state.entries = state.entries.filter(e => e.id !== id);
+  saveState();
+  renderSummary();
+  renderTable();
+  updateChart();
+}
+
+function clearHistory() {
+  if (!confirm("Hapus seluruh riwayat parkir? Tindakan ini tidak dapat dibatalkan.")) return;
+  state.entries = [];
+  saveState();
+  renderSummary();
+  renderTable();
+  updateChart();
+}
+
+function saveCapacity() {
+  const cap = parseInt(capInput.value, 10) || 0;
+  if (cap < 0) return alert("Kapasitas tidak boleh negatif");
+  state.capacity = cap;
+  saveState();
+  renderSummary();
+  updateChart();
+  alert("Kapasitas disimpan.");
+}
+
+function undoLastExit() {
+  // Find the most recent entry that has outAt (i.e., largest outAt)
+  const exited = state.entries.filter(e => e.outAt).sort((a,b) => new Date(b.outAt) - new Date(a.outAt));
+  if (exited.length === 0) { alert("Tidak ada exit yang bisa di-undo."); return; }
+  const last = exited[0];
+  state.entries = state.entries.map(e => e.id === last.id ? { ...e, outAt: null } : e);
+  saveState();
+  renderSummary();
+  renderTable();
+  updateChart();
+}
+
+function exportCSV() {
+  const rows = [
+    ["id","plate","type","inAt","outAt"],
+    ...state.entries.map(e => [e.id, e.plate, e.type, e.inAt, e.outAt || ""])
+  ];
+  const csv = rows.map(r => r.map(c => "${String(c).replace(/"/g,'""')}").join(",")).join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = parkir_export_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.csv;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+// Filtering
+function filteredEntries() {
+  const f = (searchInput.value || "").trim().toLowerCase();
+  if (!f) return state.entries;
+  return state.entries.filter(e => e.plate.toLowerCase().includes(f) || e.type.toLowerCase().includes(f));
+}
+
+// Render
+function renderSummary() {
+  capDisplay.textContent = state.capacity;
+  occupiedDisplay.textContent = currentCount();
+  percentDisplay.textContent = occupiedPercent();
+  capInput.value = state.capacity;
+}
+
+function renderTable() {
+  const entries = filteredEntries();
+  entriesBody.innerHTML = "";
+  if (entries.length === 0) {
+    entriesBody.innerHTML = '<tr><td colspan="6" class="empty">Belum ada data.</td></tr>';
+    return;
+  }
+  entries.forEach((e, idx) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td class="small">${idx+1}</td>
+      <td style="font-weight:600">${escapeHtml(e.plate)}</td>
+      <td>${escapeHtml(e.type)}</td>
+      <td class="small">${formatDate(e.inAt)}</td>
+      <td class="small">${e.outAt ? formatDate(e.outAt) : '<span style="color:var(--success); font-weight:600;">Parkir</span>'}</td>
+      <td>
+        ${!e.outAt ? <button class="btn" data-act="exit" data-id="${e.id}">Keluar</button> : <button class="btn" data-act="del" data-id="${e.id}" style="color:var(--danger)">Hapus</button>}
+      </td>
+    `;
+    entriesBody.appendChild(tr);
+  });
+
+  // delegate clicks
+  entriesBody.querySelectorAll("[data-act]").forEach(btn => {
+    btn.onclick = (ev) => {
+      const id = btn.getAttribute("data-id");
+      const act = btn.getAttribute("data-act");
+      if (act === "exit") handleExit(id);
+      else if (act === "del") removeEntry(id);
+    };
+  });
+}
+
+function formatDate(iso) {
+  try {
+    return new Date(iso).toLocaleString();
+  } catch (e) {
+    return iso;
+  }
+}
+
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
+}
+
+/* --- Stats chart (7 days) --- */
+function statsData(days = 7) {
+  const arr = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    const dayStart = new Date(d.toDateString()).toISOString();
+    const dayEnd = new Date(new Date(d.toDateString()).getTime() + 24*3600*1000).toISOString();
+    const count = state.entries.filter(e => e.inAt >= dayStart && e.inAt < dayEnd).length;
+    arr.push({ date: d.toLocaleDateString(), count });
+  }
+  return arr;
+}
+
+function initChart() {
+  const ctx = document.getElementById('statsChart').getContext('2d');
+  chart = new Chart(ctx, {
+    type: 'line',
+    data: { labels: [], datasets: [{ label: 'Masuk / hari', data: [], fill:true, tension:0.3 }] },
+    options: {
+      maintainAspectRatio:false,
+      plugins:{ legend:{ display:false } },
+      scales: {
+        x: { ticks: { maxRotation: 0, autoSkip: true } },
+        y: { beginAtZero:true, precision:0 }
+      }
+    }
+  });
+}
+
+function updateChart() {
+  if (!chart) return;
+  const d = statsData(7);
+  chart.data.labels = d.map(x => x.date);
+  chart.data.datasets[0].data = d.map(x => x.count);
+  chart.update();
+}
+
+/* Utility */
+init();
+
+/* --- End of app --- */
+</script>
+</body>
+</html>
